@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>NEXUS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5fb;--card:#fff;--tx:#1b1a2e;--mut:#6b6a80;--ac:#6c4cf5;--ac2:#00b8a9;--bd:#e4e2f0;--tag:#ece8ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f0e1a;--card:#1a1930;--tx:#ecebff;--mut:#9a98b8;--bd:#2c2a48;--tag:#2b2556;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f0e1a;--card:#1a1930;--tx:#ecebff;--mut:#9a98b8;--bd:#2c2a48;--tag:#2b2556;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:84px}
+header{padding:16px 18px 6px;display:flex;align-items:center;justify-content:space-between}
+.logo{font-weight:800;font-size:24px;letter-spacing:3px;background:linear-gradient(90deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--mut);font-size:13px;padding:0 18px 10px}
+main{padding:0 14px;max-width:640px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin:10px 0}
+.card h3{margin:0 0 4px;font-size:17px}.card p{margin:4px 0;color:var(--mut);font-size:14px}
+.tag{display:inline-block;background:var(--tag);color:var(--ac);border-radius:99px;padding:2px 10px;font-size:12px;margin:3px 4px 0 0}
+.who{font-size:12px;color:var(--mut)}
+button{font:inherit;border:0;border-radius:12px;padding:11px 16px;background:var(--ac);color:#fff;font-weight:600;cursor:pointer}
+button.alt{background:var(--tag);color:var(--ac)}button:disabled{opacity:.5}
+input,textarea{width:100%;font:inherit;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);margin:4px 0 10px}
+label{font-size:13px;font-weight:600}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;background:none;color:var(--mut);font-size:12px;padding:6px 2px;border-radius:10px}
+nav button.on{color:var(--ac)}nav i{display:block;font-style:normal;font-size:20px}
+.score{float:right;font-weight:800;color:var(--ac2)}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+.proj{border-left:3px solid var(--ac2);padding-left:10px;margin-top:8px;font-size:14px}
+.proj ol{margin:4px 0 8px;padding-left:20px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.msg{font-size:13px;color:var(--mut);margin:6px 0}
+</style>
+</head>
+<body>
+<header><div class="logo">NEXUS</div><button class="alt" id="th" style="padding:6px 10px">🌓</button></header>
+<div class="sub" id="sub">Là où les idées se rencontrent</div>
+<main id="app"></main>
+<nav>
+<button data-t="feed" class="on"><i>💡</i>Idées</button>
+<button data-t="add"><i>➕</i>Publier</button>
+<button data-t="link"><i>🔗</i>Connexions</button>
+<button data-t="proj"><i>🚀</i>Projets</button>
+</nav>
+<script>
+let ideas=[],projects=[],tab="feed",sel=null,results=null,busy="",err="",note="";
+const $=s=>document.querySelector(s),app=$("#app");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const tags=a=>(a||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("");
+const byId=id=>ideas.find(i=>i.id===id);
+const api=async(p,body)=>{const r=await fetch(p,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Erreur serveur");return j};
+const setNav=t=>document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));
+
+$("#th").onclick=()=>{const r=document.documentElement;const d=(r.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark";r.dataset.theme=d?"light":"dark"};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;err="";setNav(tab);render();if(tab==="feed"||tab==="proj"||tab==="link")load()});
+
+async function load(){try{[ideas,projects]=await Promise.all([api("/api/ideas"),api("/api/projects")]);err=""}catch(e){err=e.message}if(!busy&&tab!=="add")render()}
+
+async function analyze(){
+ if(!sel)return;busy="L’IA cherche des connexions…";err="";note="";render();
+ try{const r=await api("/api/connections",{id:sel});results=r.results;note=r.note||""}catch(e){err=e.message;results=[]}
+ busy="";render();
+}
+
+function card(i,extra=""){return `<div class="card"><h3>${esc(i.title)}</h3><div class="who">par ${esc(i.author||"Anonyme")}</div><p>${esc(i.summary||i.text)}</p>${tags(i.tags)}${i.seeks?`<p>🔎 Cherche : ${esc(i.seeks)}</p>`:""}${i.offers?`<p>🤝 Offre : ${esc(i.offers)}</p>`:""}${extra}</div>`}
+
+function render(){
+ $("#sub").textContent="Là où les idées se rencontrent • "+ideas.length+" idées";
+ const E=err?`<div class="msg">⚠️ ${esc(err)}</div>`:"";
+ if(tab==="feed"){
+  app.innerHTML=E+(ideas.length?ideas.map(i=>card(i,`<div class="row"><button data-conn="${esc(i.id)}">🔗 Trouver des connexions</button></div>`)).join(""):`<div class="empty">Aucune idée pour l’instant.<br><br><button id="demo">Ajouter 3 idées d’exemple</button></div>`);
+  app.querySelectorAll("[data-conn]").forEach(b=>b.onclick=()=>{sel=b.dataset.conn;results=null;tab="link";setNav("link");render();analyze()});
+  const d=$("#demo");if(d)d.onclick=async()=>{await api("/api/demo",{});load()};
+ }
+ if(tab==="add"){
+  app.innerHTML=`<div class="card"><label>Ton prénom</label><input id="au" maxlength="40"><label>Titre de l’idée</label><input id="ti" maxlength="80"><label>Décris ton idée</label><textarea id="tx" rows="4" maxlength="600"></textarea><label>Je cherche (compétences, profils)</label><input id="se" maxlength="100" placeholder="ex : développeur, designer"><label>Je peux apporter</label><input id="of" maxlength="100" placeholder="ex : marketing, contacts"><button id="go" style="width:100%">Publier avec analyse IA ✨</button><div class="msg" id="ms">${esc(busy||err)}</div></div>`;
+  $("#go").onclick=publish;
+ }
+ if(tab==="link"){
+  if(!ideas.length){app.innerHTML=E+`<div class="empty">Publie d’abord une idée.</div>`;return}
+  let h=E+`<div class="card"><label>Choisis ton idée</label><select id="pick" style="width:100%;padding:11px;border-radius:12px;margin-top:4px"><option value="">— choisir —</option>${ideas.map(i=>`<option value="${esc(i.id)}" ${i.id===sel?"selected":""}>${esc(i.title)}</option>`).join("")}</select></div>`;
+  if(busy)h+=`<div class="msg">⏳ ${esc(busy)}</div>`;
+  if(note)h+=`<div class="msg">ℹ️ ${esc(note)}</div>`;
+  if(results)h+=results.length?results.map((r,k)=>{const o=byId(r.id);return o?card(o,`<hr style="border:0;border-top:1px solid var(--bd)"><span class="score">${esc(r.score)}%</span><p>💫 ${esc(r.why)}</p>${r.project?`<div class="proj"><b>${esc(r.project.title)}</b><ol>${(r.project.steps||[]).map(s=>`<li>${esc(s)}</li>`).join("")}</ol></div><button data-launch="${k}">🚀 Lancer ce projet</button>`:""}`):""}).join(""):`<div class="empty">Pas encore assez d’idées pour trouver des connexions.</div>`;
+  app.innerHTML=h;
+  $("#pick").onchange=e=>{sel=e.target.value;results=null;note="";if(sel)analyze();else render()};
+  app.querySelectorAll("[data-launch]").forEach(b=>b.onclick=async()=>{const r=results[+b.dataset.launch],me=byId(sel),o=byId(r.id);b.disabled=true;try{await api("/api/projects",{title:r.project.title,steps:r.project.steps||[],ideas:[me.title,o.title],people:[me.author||"Anonyme",o.author||"Anonyme"]});b.textContent="✅ Projet créé !"}catch(e){b.disabled=false;b.textContent="Erreur, réessaie"}});
+ }
+ if(tab==="proj"){
+  app.innerHTML=E+(projects.length?projects.map(p=>`<div class="card"><h3>🚀 ${esc(p.title)}</h3><div class="who">${esc((p.people||[]).join(" + "))}</div><p>Né de : ${esc((p.ideas||[]).join(" × "))}</p><div class="proj"><ol>${(p.steps||[]).map(s=>`<li>${esc(s)}</li>`).join("")}</ol></div></div>`).join(""):`<div class="empty">Aucun projet. Trouve une connexion puis lance-la !</div>`);
+ }
+}
+
+async function publish(){
+ const v=id=>$(id).value.trim(),title=v("#ti"),text=v("#tx");
+ if(!title||!text){$("#ms").textContent="Titre et description requis.";return}
+ $("#go").disabled=true;busy="L’IA analyse ton idée…";$("#ms").textContent=busy;
+ try{await api("/api/ideas",{author:v("#au"),title,text,seeks:v("#se"),offers:v("#of")});busy="";tab="feed";setNav("feed");await load();render()}
+ catch(e){busy="";err=e.message;$("#go").disabled=false;$("#ms").textContent=err}
+}
+load();
+</script>
+</body>
+</html>
